@@ -876,8 +876,8 @@ ${renderBindingsModal()}
 
 <div id="pwResetModal" class="modal" style="display:none">
   <div class="modal-box">
-    <h3><span data-i18n="admin.modal.pwReset.title">Password reset</span> · <span id="pwResetName"></span></h3>
-    <p class="meta" style="margin:0 0 12px" data-i18n="admin.modal.pwReset.note">New portal password — copy it now, it won't be shown again. The client can change it after logging in.</p>
+    <h3><span id="pwResetTitle"></span> · <span id="pwResetName"></span></h3>
+    <p class="meta" style="margin:0 0 12px" id="pwResetNote"></p>
     <div class="snippet-block">
       <pre id="pwResetValue"></pre>
       <button id="pwResetCopy" type="button" class="copy-btn" data-i18n="common.copy">Copy</button>
@@ -1753,6 +1753,7 @@ ${renderBindingsModal()}
           <button data-bind-client="\${esc(c.name)}" title="\${esc(t('bind.title'))}">\${esc(t('th.accounts'))}</button>
           <button data-regen="\${esc(c.name)}">\${esc(t('admin.client.redownload'))}</button>
           <button data-reset-pw="\${esc(c.name)}">\${esc(t('admin.client.resetPw'))}</button>
+          <button data-rotate-token="\${esc(c.name)}">\${esc(t('admin.client.rotateToken'))}</button>
           <button class="danger" data-del-client="\${esc(c.name)}">\${esc(t('admin.client.delete'))}</button>
         </div></td>
       </tr>\`).join('');
@@ -1787,6 +1788,34 @@ ${renderBindingsModal()}
     el.querySelectorAll('[data-reset-pw]').forEach(btn => {
       btn.addEventListener('click', () => resetClientPassword(btn.getAttribute('data-reset-pw')));
     });
+    el.querySelectorAll('[data-rotate-token]').forEach(btn => {
+      btn.addEventListener('click', () => rotateClientToken(btn.getAttribute('data-rotate-token')));
+    });
+  };
+
+  // Show a one-time secret (new password or token) in the shared modal.
+  const showSecret = (titleKey, noteKey, name, value) => {
+    document.getElementById('pwResetTitle').textContent = t(titleKey);
+    document.getElementById('pwResetNote').textContent = t(noteKey);
+    document.getElementById('pwResetName').textContent = name;
+    document.getElementById('pwResetValue').textContent = value || '';
+    document.getElementById('pwResetModal').style.display = 'flex';
+  };
+
+  // Replace a client's API token (leaked key) and show the new one once.
+  const rotateClientToken = async (name) => {
+    if (!confirm(t('admin.confirm.rotateToken', { name: name }))) return;
+    const res = await fetch('/api/clients/' + encodeURIComponent(name) + '/token', {
+      method: 'POST', credentials: 'same-origin',
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      alert(t('admin.alert.failed', { error: err.error || res.status }));
+      return;
+    }
+    const data = await res.json();
+    showSecret('admin.modal.token.title', 'admin.modal.token.note', name, data.token);
+    loadClients();
   };
 
   // Generate a fresh portal password for a client and show it once.
@@ -1801,9 +1830,7 @@ ${renderBindingsModal()}
       return;
     }
     const data = await res.json();
-    document.getElementById('pwResetName').textContent = name;
-    document.getElementById('pwResetValue').textContent = data.password || '';
-    document.getElementById('pwResetModal').style.display = 'flex';
+    showSecret('admin.modal.pwReset.title', 'admin.modal.pwReset.note', name, data.password);
   };
 
   const loadClients = async () => {

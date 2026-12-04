@@ -252,6 +252,8 @@ ${SHARED_HEAD_STYLE}
           <button id="acTokenReveal" type="button" class="copy-btn" style="right:74px" data-i18n="portal.token.reveal">Reveal</button>
           <button id="acTokenCopy" type="button" class="copy-btn" data-i18n="common.copy">Copy</button>
         </div>
+        <div id="tokenMsg" style="display:none;margin-top:10px"></div>
+        <div style="margin-top:10px"><button id="acTokenRotate" type="button" data-i18n="portal.token.rotate">Generate new token</button></div>
       </div>
     </div>
   </section>
@@ -563,6 +565,26 @@ ${SHARED_HEAD_STYLE}
     tokenShown = !tokenShown;
     document.getElementById('acToken').textContent = tokenShown ? (TOKEN || '—') : '••••••••';
     e.currentTarget.textContent = tokenShown ? t('portal.token.hide') : t('portal.token.reveal');
+  });
+
+  // ── Token rotate (leaked key) ──
+  document.getElementById('acTokenRotate').addEventListener('click', async (e) => {
+    if (!confirm(t('portal.token.rotateConfirm'))) return;
+    const btn = e.currentTarget, msg = document.getElementById('tokenMsg');
+    btn.disabled = true;
+    try {
+      const res = await fetch('/portal/token', { method: 'POST' });
+      if (res.status === 401) { window.location.href = '/portal'; return; }
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(d.error || ('Error ' + res.status));
+      TOKEN = d.token; tokenShown = true;
+      document.getElementById('acToken').textContent = TOKEN;
+      document.getElementById('acTokenReveal').textContent = t('portal.token.hide');
+      msg.className = 'ok-msg'; msg.textContent = t('portal.token.rotated');
+      load();
+    } catch (err) {
+      msg.className = 'error'; msg.textContent = err.message || t('portal.msg.netErr');
+    } finally { msg.style.display = 'block'; btn.disabled = false; }
   });
 
   // ── Copy buttons ──

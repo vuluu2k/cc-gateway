@@ -51,6 +51,14 @@ export function removeClient(name: string): boolean {
   return true
 }
 
+/** Replace a client's API token (e.g. after a leak). The old token stops working immediately. */
+export function rotateClientToken(name: string): ClientEntry {
+  if (!getClientRow(name)) throw new Error(`client "${name}" not found`)
+  getDb().prepare('UPDATE clients SET token = ? WHERE name = ?').run(randomBytes(32).toString('hex'), name)
+  reloadClients()
+  return toEntry(getClientRow(name)!)
+}
+
 /** Set or clear a client's real home dir. Pass null/'' to clear (→ auto-detect). */
 export function setClientHomeDir(name: string, homeDir: string | null): ClientEntry {
   if (!getClientRow(name)) throw new Error(`client "${name}" not found`)

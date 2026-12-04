@@ -53,7 +53,7 @@ import {
   createInstallGrant,
   verifyInstallGrant,
 } from './session.js'
-import { addClient, listClients, removeClient, setClientHomeDir, buildLauncherScript, buildPowerShellLauncherScript, buildUnixInstaller, buildPowerShellInstaller } from './clients.js'
+import { addClient, listClients, removeClient, setClientHomeDir, rotateClientToken, buildLauncherScript, buildPowerShellLauncherScript, buildUnixInstaller, buildPowerShellInstaller } from './clients.js'
 import type { LimitPeriod } from './accounts-store.js'
 
 export function startProxy(config: Config) {
@@ -1288,6 +1288,26 @@ async function handleDashboardArea(
       return
     }
 
+    // POST /api/clients/:name/token — replace a leaked API token; the old one stops working at once.
+    if (rest.endsWith('/token')) {
+      if (method !== 'POST') {
+        res.writeHead(405, { Allow: 'POST' })
+        res.end()
+        return
+      }
+      const name = decodeURIComponent(rest.slice(0, -('/token'.length)))
+      if (!listClients().some((c) => c.name === name)) {
+        res.writeHead(404, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'client not found' }))
+        return
+      }
+      const { token } = rotateClientToken(name)
+      log('info', `User "${session.u}" rotated API token for client "${name}"`)
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+      res.end(JSON.stringify({ name, token }))
+      return
+    }
+
     // POST /api/clients/:name/password — regenerate the client's portal password.
     if (rest.endsWith('/password')) {
       if (method !== 'POST') {
@@ -1656,6 +1676,20 @@ async function handlePortalArea(
     log('info', `Client "${client.name}" changed their portal password`)
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ ok: true }))
+    return
+  }
+
+  // Replace this client's API token (leaked key). The old one stops working at once.
+  if (pathname === '/portal/token') {
+    if (method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST' })
+      res.end()
+      return
+    }
+    const { token } = rotateClientToken(client.name)
+    log('info', `Client "${client.name}" rotated their API token`)
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+    res.end(JSON.stringify({ token }))
     return
   }
 
