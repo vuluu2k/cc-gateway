@@ -319,5 +319,34 @@ test('non-streaming JSON body carries the same fields', () => {
   assert.equal(computeCost(r.model, r, NOW).toFixed(6), '0.002380')
 })
 
+console.log('\nSSEUsageParser — /v1/chat/completions (OpenAI shape)\n')
+
+test('non-streamed chat completion: prompt/completion tokens become input/output', () => {
+  const p = new SSEUsageParser()
+  p.feed(JSON.stringify({
+    object: 'chat.completion', model: 'claude-sonnet-5-5', choices: [],
+    usage: { prompt_tokens: 120, completion_tokens: 30, total_tokens: 150 },
+  }))
+  p.end()
+  const r = p.result()
+  assert.equal(r.model, 'claude-sonnet-5-5')
+  assert.equal(r.inputTokens, 120)
+  assert.equal(r.outputTokens, 30)
+})
+
+test('streamed chat completion: usage read off the final chunk', () => {
+  const p = new SSEUsageParser()
+  const chunk = (o: object) => `data: ${JSON.stringify(o)}\n\n`
+  p.feed(chunk({ object: 'chat.completion.chunk', model: 'claude-sonnet-5-5', choices: [{ delta: { content: 'hi' } }] }))
+  p.feed(chunk({ object: 'chat.completion.chunk', model: 'claude-sonnet-5-5', choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } }))
+  p.feed('data: [DONE]\n\n')
+  p.end()
+  const r = p.result()
+  assert.equal(r.model, 'claude-sonnet-5-5')
+  assert.equal(r.inputTokens, 7)
+  assert.equal(r.outputTokens, 3)
+  assert.ok(computeCost(r.model, r, NOW) > 0)
+})
+
 console.log(`\n${passed} passed, ${failed} failed`)
 if (failed > 0) process.exit(1)

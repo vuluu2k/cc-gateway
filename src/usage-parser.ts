@@ -144,6 +144,9 @@ export class SSEUsageParser {
       this.absorbUsage(obj.message.usage)
     } else if (obj.type === 'message_delta') {
       this.absorbUsage(obj.usage)
+    } else if (obj.object === 'chat.completion.chunk') {
+      // /v1/chat/completions (OpenAI-compatible): usage rides on the final chunk.
+      this.absorbMessageObject(obj)
     }
   }
 
@@ -161,6 +164,11 @@ export class SSEUsageParser {
       this.inputTokens = Math.max(this.inputTokens, u.input_tokens)
     if (typeof u.output_tokens === 'number')
       this.outputTokens = Math.max(this.outputTokens, u.output_tokens)
+    // OpenAI-compatible shape (/v1/chat/completions)
+    if (typeof u.prompt_tokens === 'number')
+      this.inputTokens = Math.max(this.inputTokens, u.prompt_tokens)
+    if (typeof u.completion_tokens === 'number')
+      this.outputTokens = Math.max(this.outputTokens, u.completion_tokens)
     if (typeof u.cache_read_input_tokens === 'number')
       this.cacheReadTokens = Math.max(this.cacheReadTokens, u.cache_read_input_tokens)
     if (typeof u.cache_creation_input_tokens === 'number')

@@ -8,7 +8,7 @@ import { initDb, getDb } from '../src/db.js'
 import { insertAccountRow, getAccountRow, updateAccountRow } from '../src/accounts-store.js'
 import { getProxyAgent, maskProxyUrl, validateProxyUrl } from '../src/proxy-agent.js'
 import { refreshOAuthToken } from '../src/oauth-client.js'
-import { sanitizeAccountPatch } from '../src/proxy.js'
+import { sanitizeAccountPatch, withStreamUsage } from '../src/proxy.js'
 
 let passed = 0
 let failed = 0
@@ -104,6 +104,16 @@ await test('refreshOAuthToken with proxyUrl CONNECTs through that proxy', async 
   await assert.rejects(refreshOAuthToken('rt', `http://127.0.0.1:${port}`))
   srv.close()
   assert.deepEqual(seen, ['platform.claude.com:443'])
+})
+
+await test('withStreamUsage: streamed chat completions always ask for usage', () => {
+  const parse = (b: Buffer) => JSON.parse(b.toString())
+  const streamed = parse(withStreamUsage(Buffer.from('{"model":"m","stream":true,"stream_options":{"x":1}}')))
+  assert.deepEqual(streamed.stream_options, { x: 1, include_usage: true })
+  const plain = Buffer.from('{"model":"m"}')
+  assert.equal(withStreamUsage(plain), plain)
+  const junk = Buffer.from('not json')
+  assert.equal(withStreamUsage(junk), junk)
 })
 
 console.log(`\n${passed} passed, ${failed} failed\n`)

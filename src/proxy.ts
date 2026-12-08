@@ -189,7 +189,9 @@ async function handleRequest(
   // listBindings/getAccountRow (used inside selectAccountFor) are not wrapped
   // in try/catch, unlike getClientAccountCostSince which returns 0 on error -
   // a DB failure here must become a clean 503, not an unhandled throw.
-  const billable = pathname.startsWith('/v1/messages')
+  // /v1/chat/completions is Anthropic's OpenAI-compatible endpoint: same models,
+  // same bill, so it goes through the same per-account credit limits.
+  const billable = pathname.startsWith('/v1/messages') || pathname === '/v1/chat/completions'
 
   // Collect request body. Read before selection: an account may block the
   // requested model or effort, so routing needs both.
@@ -197,7 +199,8 @@ async function handleRequest(
   for await (const chunk of req) {
     chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk)
   }
-  const rawBody = Buffer.concat(chunks)
+  let rawBody: Buffer = Buffer.concat(chunks)
+  if (pathname === '/v1/chat/completions' && method === 'POST') rawBody = withStreamUsage(rawBody)
   const spec = billable && method === 'POST' ? extractRequestSpec(rawBody) : { model: '', effort: '' }
 
   let selected: ReturnType<typeof selectAccountFor>
@@ -305,7 +308,7 @@ async function handleRequest(
     // so parsing isn't re-done on a JSON we just serialized. Best-effort — never
     // blocks the call.
     let userMessage = ''
-    if (body.length > 0 && pathname.startsWith('/v1/messages') && method === 'POST') {
+    if (body.length > 0 && billable && method === 'POST') {
       userMessage = extractRequestPreview(body)
     }
 
@@ -424,7 +427,7 @@ async function handleRequest(
         //  - parser only: forward raw bytes byte-identical, decode a copy for usage.
         //  - neither: cheap passthrough.
         const isMessages = pathname.startsWith('/v1/messages')
-        const wantUsage = isMessages && status >= 200 && status < 300
+        const wantUsage = billable && status >= 200 && status < 300
         const wantRewrite = isMessages && reversePairs.length > 0
 
         const responseHeaders = { ...proxyRes.headers }
@@ -753,6 +756,23 @@ export function extractRequestSpec(body: Buffer): { model: string; effort: strin
     }
   } catch {
     return { model: '', effort: '' }
+  }
+}
+
+/**
+ * A streamed /v1/chat/completions response carries no usage unless the request
+ * asks for it; without usage the call costs $0 and slips past credit limits.
+ * Force `stream_options.include_usage` on streamed requests. Clients see one
+ * extra final chunk with empty `choices`, which OpenAI clients already handle.
+ */
+export function withStreamUsage(body: Buffer): Buffer {
+  try {
+    const j = JSON.parse(body.toString('utf-8'))
+    if (j?.stream !== true || j.stream_options?.include_usage === true) return body
+    j.stream_options = { ...(j.stream_options || {}), include_usage: true }
+    return Buffer.from(JSON.stringify(j), 'utf-8')
+  } catch {
+    return body
   }
 }
 
